@@ -32,3 +32,4 @@ __pycache__/
 
 # Browser installer build output
 _site/
+/test/test_night_sleep

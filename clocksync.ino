@@ -24,6 +24,8 @@
 #include "driver/ledc.h"
 #include "esp_timer.h"
 #include "esp_sntp.h"
+#include "esp_sleep.h"
+#include "night_sleep.h"
 
 #include "board.h"
 #include "timecode.h"
@@ -78,6 +80,7 @@ struct Settings {
   int pin;
   int drive;  // GPIO drive strength 0..3
   bool led;
+  bool nightOnly;
   bool ntp;
   int dstMode;  // TC_DST_*
   char ssid[33];
@@ -133,6 +136,9 @@ static uint32_t apFailedMs = 0;
 static volatile int lastDisconnectReason = 0;
 static bool mdnsStarted = false;
 static char hostActive[32];  // name in use since boot; a new one applies after restart
+static uint32_t sleepGraceStart = 0;
+static bool timerWake = false;
+static bool manualTime = false;
 static bool ntpRunning = false;
 // lwIP keeps a pointer to the server name and esp_sntp_stop() finishes
 // asynchronously, so alternate buffers instead of overwriting the live one.
@@ -285,6 +291,7 @@ static void defaultSettings(Settings &s) {
   s.pin = RADIO_PIN;
   s.drive = GPIO_DRIVE_CAP_2;
   s.led = true;
+  s.nightOnly = false;
   s.ntp = true;
   s.dstMode = TC_DST_AUTO;
   s.tzName[0] = 0;
@@ -314,6 +321,7 @@ static void loadSettings() {
   cfg.drive = (v >= GPIO_DRIVE_CAP_0 && v <= GPIO_DRIVE_CAP_3) ? v : d.drive;
   cfg.led = prefs.getInt("led", 1) != 0;
   // v1.x could save "ntp=0" after a single failed boot; v2 uses a new key.
+  cfg.nightOnly = prefs.getInt("nightOnly", 0) != 0;
   cfg.ntp = prefs.getInt("ntp2", 1) != 0;
   v = prefs.getInt("dst", d.dstMode);
   cfg.dstMode = (v >= 0 && v <= 2) ? v : d.dstMode;
@@ -482,7 +490,9 @@ static void radioSetup() {
 
 // Start or stop the carrier to match the settings and the clock.
 static void radioLoop() {
-  bool want = cfg.tx && timeValid();
+  // The RTC may drift during a long sleep. Don't broadcast stale time.
+  bool waiting = timerWake && cfg.nightOnly && cfg.ntp && !lastNtpSync && !manualTime;
+  bool want = cfg.tx && timeValid() && !waiting;
   if (want && (!radioOn || radioStation != cfg.station || radioPin != cfg.pin)) {
     radioStart();
   } else if (!want && radioOn) {
@@ -615,6 +625,7 @@ static void setClock(time_t sec, long usec) {
   tv.tv_sec = sec;
   tv.tv_usec = usec;
   settimeofday(&tv, NULL);
+  manualTime = true;
   frameDirty = true;
   Serial.printf("time set: %s\n", fmtLocal(sec).c_str());
 }
@@ -993,7 +1004,7 @@ static bool allDigits(const char *p) {
 }
 
 static void resetSettings() {
-  static const char *const keys[] = { "station", "tx", "pin", "drive", "led", "ntp2", "dst", "tzname", "tz", "ntpsrv" };
+  static const char *const keys[] = { "station", "tx", "pin", "drive", "led", "nightOnly", "ntp2", "dst", "tzname", "tz", "ntpsrv" };
   for (const char *k : keys) prefs.remove(k);
   if (radioOn) radioStop();
   pinHighZ(cfg.pin);
@@ -1243,6 +1254,7 @@ static String statusJson() {
   jsonKV(o, "isDst", lt.tm_isdst > 0);
   jsonKV(o, "abbr", abbr);
   jsonKV(o, "dstMode", (long)cfg.dstMode);
+  jsonKV(o, "nightOnly", cfg.nightOnly);
   jsonKV(o, "ntp", cfg.ntp);
   jsonKV(o, "ntpServer", cfg.ntpServer);
   jsonKV(o, "lastSync", lastNtpSync ? (long)(now - lastNtpSync) : -1L);
@@ -1442,6 +1454,11 @@ static void handleApiSet() {
     if (!validServer(s.c_str())) err = "bad NTP server name";
     else setNtpServer(s.c_str());
   }
+  if (err.length() == 0 && server.hasArg("nightOnly")) {
+    cfg.nightOnly = argBool("nightOnly");
+    saveInt("nightOnly", cfg.nightOnly ? 1 : 0);
+    sleepGraceStart = millis();
+  }
   if (err.length() == 0 && server.hasArg("ntp")) setNtp(argBool("ntp"));
   if (err.length() == 0 && server.hasArg("led")) setLed(argBool("led"));
   if (err.length() == 0 && server.hasArg("tx")) setTx(argBool("tx"));
@@ -1588,6 +1605,7 @@ void setup() {
   pinMode(BUTTON_PIN, BUTTON_PULLUP ? INPUT_PULLUP : INPUT);
 #endif
 
+  timerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
   loadSettings();
   copyStr(hostActive, sizeof(hostActive), cfg.host);
   radioSetup();
@@ -1595,6 +1613,23 @@ void setup() {
   wifiSetup();
   webSetup();
   Serial.println("Type h + Enter for help.");
+}
+
+static void nightSleepLoop() {
+  if (!cfg.nightOnly || rebootPending || !timeValid()) return;
+  // Leave time after reset or activation to change settings in the web UI.
+  if (millis() - sleepGraceStart < 120000UL) return;
+  static uint32_t checked = 0;
+  if (millis() - checked < 1000UL) return;
+  checked = millis();
+  long seconds = daytimeSleepSeconds(time(NULL));
+  if (seconds <= 0) return;
+  if (esp_sleep_enable_timer_wakeup(seconds * 1000000ULL) != ESP_OK) return;
+  if (radioOn) radioStop();
+  ledWrite(0, 0, 0);
+  ntpStop();
+  WiFi.mode(WIFI_OFF);
+  esp_deep_sleep_start();
 }
 
 void loop() {
@@ -1605,6 +1640,7 @@ void loop() {
   server.handleClient();
   radioLoop();
   ledLoop();
+  nightSleepLoop();
 
   static uint32_t loggedFrame = 0;
   if (radioOn && frameCount != loggedFrame) {

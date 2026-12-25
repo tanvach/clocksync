@@ -122,6 +122,10 @@ No internet? Press **Set from this device** to copy the time from your phone, an
 
 ## Using It
 
+**G-Shock night mode** (off by default). Under **Time**, choose the watch's home time zone (DCF77 Auto works for Rome), enable Internet time and leave the transmitter on. Turn on **G-Shock night mode** to keep the board awake from 23:30 to 05:20 local time. The ESP32 enters deep sleep during the day once its clock is valid. Wi-Fi and the carrier stop. Reset the board for two minutes of daytime access to disable the setting. Enabling it also gives you two minutes before sleep.
+
+Casio [3495](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/34/3495/qw3495_EN.pdf) and [3159](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/31/3159/qw3159_EN.pdf) cover automatic reception between midnight and 05:00 for Rome. The 3159 can take up to 14 minutes. Check your module's manual and enable automatic reception on the watch. The early wake allows for RTC drift and network setup. With Internet time enabled, transmission after timer wake waits for a fresh sync or a manual time setting.
+
 **Web UI** (`http://clocksync.local`): live clock, the signal being sent this minute, transmitter on/off, station, time zone and Wi-Fi. Advanced holds the NTP server, DST flag override, antenna pin, drive strength, LED, device name (up to 26 characters, applied after a restart), a command box and restart/reset.
 
 **Button**:
