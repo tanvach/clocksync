@@ -110,7 +110,7 @@ a{color:var(--acc);text-decoration:none}
   <div class="row"><label for="tz">Zone</label><select id="tz"><option value="">…</option></select></div>
   <div class="row hidden" id="customRow"><input type="text" id="posix" placeholder="POSIX rule" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="posixSave">Save</button></div>
   <div class="row"><label for="ntp">Internet time</label><span class="val" id="ntpInfo"></span><input type="checkbox" class="sw" id="ntp"></div>
-  <div class="row"><label for="nightOnly">G-Shock night mode</label><input type="checkbox" class="sw" id="nightOnly"></div>
+  <div class="row"><label for="nightOnly">Night mode</label><input type="checkbox" class="sw" id="nightOnly"></div>
   <p class="note">Awake 23:30–05:20 in the selected zone. Deep sleep turns off Wi-Fi and transmission. Reset for 2 minutes of daytime access.</p>
   <p class="note" id="tzNote"></p>
  </section>
