@@ -34,6 +34,12 @@ The ESP32's C library only understands POSIX TZ strings (`CET-1CEST,M3.5.0,M10.5
 
 The zone name is stored, not the rule, so a firmware update with newer tzdata picks up rule changes automatically. With no zone chosen, each station uses the zone its real clocks expect (see the table in the README).
 
+### Night Mode
+With night mode on (`nightOnly` in the settings), the board is awake from 23:30 to 05:20 local time and in deep sleep otherwise.
+1.  **Schedule**: `daytimeSleepSeconds()` in [`night_sleep.h`](./night_sleep.h) returns the seconds until 23:30, or 0 during the night. It has no Arduino dependencies. `mktime()` resolves 23:30 in the selected zone, so daylight saving changes are accounted for.
+2.  **Going to sleep**: `nightSleepLoop()` checks once per second, but not in the first 2 minutes after boot or after the setting is changed, and not while the clock is unset. It stops the carrier, LED, NTP and Wi-Fi, then enters deep sleep with only the timer as wake source.
+3.  **Waking up**: deep sleep ends in a normal boot. The system time survives, but it was kept by the less accurate RTC clock. After a timer wake with NTP on, the carrier therefore stays off until NTP has synced or the time has been set by hand. If the board wakes early, it goes back to sleep after the 2 minutes.
+
 ---
 
 ## WWVB Implementation Logic: `txtempus` vs. `nisejjy`
@@ -248,10 +254,11 @@ MSF parity is **odd**: the parity bit makes the number of ones in its field odd.
 
 ## Testing
 
-`make -C test` builds and runs two host-side test programs:
+`make -C test` builds and runs three host-side test programs:
 
 *   **`test_timecode`** checks hand-derived golden frames for JJY, WWVB, DCF77 and MSF; decodes about 3 600 encoded minutes per station across 2026-2028 (plus New Year, leap day and DST-change edges) with decoders written independently from the specs; checks WWVB DST bits around every 2026 US transition, the DCF77 A1 and MSF 53B warning windows, and that BSF/BPC output matches the v1.3 code exactly.
 *   **`test_tzdata`** checks that every POSIX rule in `tzdata.h` gives the same UTC offset and DST flag as the host's zoneinfo database, hour by hour, for three years. It skips that comparison when the host's tzdata version differs from the table's.
+*   **`test_night_sleep`** checks the night mode schedule at its 05:20 and 23:30 edges on both 2026 daylight saving changes in the Central European zone.
 
 `python3 tools/device_test.py <host>` runs end-to-end checks against a real device: NTP and clock agreement, the WWVB frame on air decoded against the current UTC minute, API guards and validation, and the carrier frequency for every station as read back from the LEDC registers. On an M5Stack Atom Lite (v2.0.0, core 3.3.5) the readbacks were:
 

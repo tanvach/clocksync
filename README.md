@@ -122,11 +122,7 @@ No internet? Press **Set from this device** to copy the time from your phone, an
 
 ## Using It
 
-**Night mode** (off by default). Under **Time**, choose the watch's home time zone (DCF77 Auto works for Rome), enable Internet time and leave the transmitter on. Turn on **Night mode** to keep the board awake from 23:30 to 05:20 local time. The ESP32 enters deep sleep during the day once its clock is valid. Wi-Fi and the carrier stop. Reset the board for two minutes of daytime access to disable the setting. Enabling it also gives you two minutes before sleep.
-
-Casio [3495](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/34/3495/qw3495_EN.pdf) and [3159](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/31/3159/qw3159_EN.pdf) cover automatic reception between midnight and 05:00 for Rome. The 3159 can take up to 14 minutes. Check your module's manual and enable automatic reception on the watch. The early wake allows for RTC drift and network setup. With Internet time enabled, transmission after timer wake waits for a fresh sync or a manual time setting.
-
-**Web UI** (`http://clocksync.local`): live clock, the signal being sent this minute, transmitter on/off, station, time zone and Wi-Fi. Advanced holds the NTP server, DST flag override, antenna pin, drive strength, LED, device name (up to 26 characters, applied after a restart), a command box and restart/reset.
+**Web UI** (`http://clocksync.local`): live clock, the signal being sent this minute, transmitter on/off, station, time zone, night mode and Wi-Fi. Advanced holds the NTP server, DST flag override, antenna pin, drive strength, LED, device name (up to 26 characters, applied after a restart), a command box and restart/reset.
 
 **Button**:
 - Short press: transmitter on/off.
@@ -137,6 +133,26 @@ Casio [3495](https://www.casio.com/content/dam/casio/global/support/manuals/watc
 - Slow amber blink: waiting for the time.
 - Blue blink: setup hotspot is on (opened with the button, or Wi-Fi not set up yet).
 - Off: transmitter off (or LED disabled in the UI).
+
+### Night Mode
+
+Many radio-controlled watches only look for the signal at night. Night mode keeps the board on for those hours and puts the ESP32 into deep sleep for the rest of the day. It is off by default.
+
+To use it, open the web UI and, under **Time**:
+1.  Check the time zone. The schedule follows the selected zone, so on **Auto** it follows the station's zone (US Pacific for WWVB).
+2.  Leave **Internet time** on, so the clock is corrected after each sleep.
+3.  Turn on **Night mode**, and leave the transmitter on.
+
+| Local time | Board |
+| :--- | :--- |
+| 23:30 to 05:20 | Awake: Wi-Fi, web UI and transmitter work as usual. |
+| 05:20 to 23:30 | Deep sleep: no Wi-Fi, web UI, button, LED or signal. |
+
+- **Daytime access**: press the board's reset button or power-cycle it. It stays awake for at least 2 minutes, long enough to open the web UI and turn night mode off. Turning night mode on also starts a 2-minute wait before the first sleep.
+- **After waking**: the ESP32's sleep timer drifts, so with Internet time on nothing is transmitted until the time has been fetched again or set by hand. If there is no internet that night, there is no signal. With Internet time off, the board transmits the time it kept while asleep, which can be off.
+- **No valid time**: the board does not sleep until its clock is set.
+
+The hours suit watches that try between midnight and 05:00, such as Casio modules [3159](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/31/3159/qw3159_EN.pdf) and [3495](https://www.casio.com/content/dam/casio/global/support/manuals/watches/pdf/34/3495/qw3495_EN.pdf). Their manuals give up to 14 and 16 minutes for one reception, so an attempt that starts at 05:00 can still finish. Check your watch's manual for its hours, and that automatic reception is on.
 
 ### Time Zones
 
@@ -194,7 +210,7 @@ Commands work over USB serial (115200 baud) and HTTP (`http://clocksync.local/cm
 - `GET /cmd?c=e0`: any command above. The reply starts with `OK` or `ERR`. Commands that change Wi-Fi, reset or restart (`ss`, `ps`, `r`, `reboot`, `setup`) also need the header `X-Clocksync: 1`.
 - `GET /status.txt`: human-readable status.
 - `GET /api/status`: JSON status (station, state, time, zone, Wi-Fi, ...).
-- `POST /api/set`: form fields `station` (`wwvb`, `dcf77`, `msf`, `jjy40`, `jjy60`, `bpc`, `bsf`), `tx`, `tz`, `posix`, `dst`, `ntp`, `ntpServer`, `pin`, `drive`, `led`, `host`. POST requests must send the header `X-Clocksync: 1`, which stops other websites from changing settings through your browser.
+- `POST /api/set`: form fields `station` (`wwvb`, `dcf77`, `msf`, `jjy40`, `jjy60`, `bpc`, `bsf`), `tx`, `tz`, `posix`, `dst`, `ntp`, `ntpServer`, `pin`, `drive`, `led`, `nightOnly` (night mode, `1` or `0`), `host`. POST requests must send the header `X-Clocksync: 1`, which stops other websites from changing settings through your browser.
 
 Example: transmit only at night with two Home Assistant `rest_command`s calling `http://clocksync.local/cmd?c=e1` and `...?c=e0`.
 
@@ -215,7 +231,7 @@ Copy [`secrets_example.h`](./secrets_example.h) to `secrets.h` to pre-load Wi-Fi
 
 ## Troubleshooting
 *   **Can't find the setup page**: join `clocksync-setup`, then open `http://192.168.4.1`. Hold the button until the LED blinks blue to reopen the hotspot.
-*   **`clocksync.local` doesn't open**: some Android versions don't support `.local` names. Use the IP address shown on the setup page or in your router.
+*   **`clocksync.local` doesn't open**: some Android versions don't support `.local` names. Use the IP address shown on the setup page or in your router. With [night mode](#night-mode) on, the page is only up from 23:30 to 05:20; reset the board for 2 minutes of access.
 *   **Clock isn't syncing**:
     *   **Station**: check it matches your clock (WWVB/DCF77/MSF/JJY...). With JJY, try both 40 and 60 kHz.
     *   **Status**: the web UI should say "Transmitting". "Waiting for time" means the device has no time yet.
@@ -236,7 +252,7 @@ Copy [`secrets_example.h`](./secrets_example.h) to `secrets.h` to pre-load Wi-Fi
 ## Development
 
 ```bash
-make -C test                      # host unit tests for the encoders and the time zone table
+make -C test                      # host unit tests for the encoders, the time zone table and night mode
 python3 tools/mock_server.py      # web UI with a fake device at http://127.0.0.1:8765/ (--configured to skip setup)
 python3 tools/device_test.py clocksync.local   # end-to-end checks against a real device
 python3 tools/gen_tzdata.py > tzdata.h   # refresh time zones from the system's tzdata

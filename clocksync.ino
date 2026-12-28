@@ -320,8 +320,8 @@ static void loadSettings() {
   v = prefs.getInt("drive", d.drive);
   cfg.drive = (v >= GPIO_DRIVE_CAP_0 && v <= GPIO_DRIVE_CAP_3) ? v : d.drive;
   cfg.led = prefs.getInt("led", 1) != 0;
-  // v1.x could save "ntp=0" after a single failed boot; v2 uses a new key.
   cfg.nightOnly = prefs.getInt("nightOnly", 0) != 0;
+  // v1.x could save "ntp=0" after a single failed boot; v2 uses a new key.
   cfg.ntp = prefs.getInt("ntp2", 1) != 0;
   v = prefs.getInt("dst", d.dstMode);
   cfg.dstMode = (v >= 0 && v <= 2) ? v : d.dstMode;
