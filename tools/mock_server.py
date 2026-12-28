@@ -73,6 +73,7 @@ class Device:
         self.pin = 32
         self.drive = 2
         self.led = True
+        self.night_only = False
         self.host = "clocksync"
         self.ssid = "HomeNet" if configured else ""
         self.connected = configured
@@ -122,7 +123,7 @@ class Device:
             tz=self.tz, tzEff="custom" if self.tz == "custom" else zone,
             posix=self.posix if self.tz == "custom" else self.zones.get(zone, ""),
             offset=int(local.utcoffset().total_seconds()), isDst=bool(local.dst()), abbr=local.tzname(),
-            dstMode=self.dst, ntp=self.ntp, ntpServer=self.ntp_server,
+            dstMode=self.dst, nightOnly=self.night_only, ntp=self.ntp, ntpServer=self.ntp_server,
             lastSync=int(time.time() - self.last_sync) if self.last_sync and self.ntp else -1,
             pin=self.pin, pins=[19, 21, 22, 23, 25, 26, 32, 33], drive=self.drive, led=self.led, measPin=33,
             frame=FRAMES.get(self.station, FRAMES["jjy40"]) if transmitting else "",
@@ -202,7 +203,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.error("unknown time zone")
                 d.tz = p["tz"]
             for key, attr, conv in (("tx", "tx", lambda v: v == "1"), ("ntp", "ntp", lambda v: v == "1"),
-                                    ("led", "led", lambda v: v == "1"), ("dst", "dst", int), ("pin", "pin", int),
+                                    ("led", "led", lambda v: v == "1"),
+                                    ("nightOnly", "night_only", lambda v: v == "1"), ("dst", "dst", int), ("pin", "pin", int),
                                     ("drive", "drive", int), ("ntpServer", "ntp_server", str), ("host", "host", str)):
                 if key in p:
                     setattr(d, attr, conv(p[key]))
@@ -225,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             d.ap, d.ap_manual = True, True
             return self.json(dict(ok=True))
         if path == "/api/reset":
-            d.station, d.tz, d.tx, d.dst = "wwvb", "", True, 2
+            d.station, d.tz, d.tx, d.dst, d.night_only = "wwvb", "", True, 2, False
             return self.json(d.status())
         if path in ("/api/reboot", "/api/forget"):
             return self.json(dict(ok=True))
